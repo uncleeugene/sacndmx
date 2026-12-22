@@ -11,13 +11,14 @@ import (
 )
 
 var CLIOptions struct {
-	IPAddr   string `short:"s" long:"sacn-ip" default:"localhost" description:"Set sACN listener IP address"`
-	ListIPs  bool   `short:"n" long:"list-ips" description:"List local IPs"`
-	ListDevs bool   `short:"l" long:"list-devices" description:"List output devices for selected output type"`
-	Device   string `short:"d" long:"device" default:"" description:"Device serial number to connect to. (default: first encountered device)"`
-	Reset    bool   `short:"r" long:"reset-on-timeout" description:"Drop DMX output to zero in case of sACN timeout"`
-	Mode     string `short:"t" long:"device-type" default:"opendmx" description:"Output device type. Possible values are opendmx and uart"`
-	Universe uint16 `short:"u" long:"universe" default:"1" description:"sACN universe to send to the DMX output (1-63999)"`
+	IPAddr    string `short:"s" long:"sacn-ip" default:"localhost" description:"Set sACN listener IP address"`
+	ListIPs   bool   `short:"n" long:"list-ips" description:"List local IPs"`
+	ListDevs  bool   `short:"l" long:"list-devices" description:"List output devices for selected output type"`
+	Device    string `short:"d" long:"device" default:"" description:"Device serial number to connect to. (default: first encountered device)"`
+	Reset     bool   `short:"r" long:"reset-on-timeout" description:"Drop DMX output to zero in case of sACN timeout"`
+	Mode      string `short:"t" long:"device-type" default:"opendmx" description:"Output device type. Possible values are opendmx and uart"`
+	Universe  uint16 `short:"u" long:"universe" default:"1" description:"sACN universe to send to the DMX output (1-63999)"`
+	Multicast bool   `short:"m" long:"multicast" description:"Also receive the universe by multicast, on the network interface with the sACN listener IP address"`
 }
 
 var dmx hardware.Hardware
@@ -81,7 +82,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	recv, err := sacn.NewReceiverSocket(CLIOptions.IPAddr, nil)
+	recv, note, err := listen(CLIOptions.IPAddr, CLIOptions.Universe, CLIOptions.Multicast)
 	if err != nil {
 		fmt.Println(err)
 		os.Exit(1)
@@ -119,7 +120,11 @@ func main() {
 		}
 	})
 	recv.Start()
-	fmt.Printf("sACN listener started on %s, universe %d\n", CLIOptions.IPAddr, CLIOptions.Universe)
+	if note != "" {
+		fmt.Printf("sACN listener started on %s, universe %d, %s\n", CLIOptions.IPAddr, CLIOptions.Universe, note)
+	} else {
+		fmt.Printf("sACN listener started on %s, universe %d\n", CLIOptions.IPAddr, CLIOptions.Universe)
+	}
 
 	go dmx.Run()
 	fmt.Printf("DMX stream started on %s (%s)\n", dmx.GetDescription(), dmx.GetSerial())

@@ -1,7 +1,7 @@
 sACN to DMX converter
 =====================
 
-### version 0.3
+### version 0.4
 
 
 This little command-line tool provides an interface between sACN network and DMX hardware. Basically it feeds your DMX dongle with whatever comes from sACN receiver.
@@ -43,6 +43,16 @@ In most cases you will need to provide an ip-address option. By default the tool
 
 The tool sends one sACN universe to its DMX output: universe 1, unless you pick another with `-u`, i.e. `-u 3`. Other universes are ignored, so several sources on different universes don't fight over your fixtures. To feed several DMX lines, run a sacndmx for each, with its own `-u` and `-d`.
 
+By default sources have to send sACN straight to the address given with `-s` (unicast). Many consoles send multicast instead; for those add `-m`, and the tool joins the universe's multicast group on the network interface with that address:
+
+	lightmaster@pi ~/sacndmx> ./sacndmx -s 192.168.1.90 -u 3 -m
+	sACN-DMX is starting...
+	Using Uncle Eugene's DMX Dongle A (A5069FNKA)
+	sACN listener started on 192.168.1.90, universe 3, multicast 239.255.0.3 on eth0
+	DMX stream started on Uncle Eugene's DMX Dongle A (A5069FNKA)
+
+With `-m`, unicast still works, and is then taken on any of the machine's addresses, not only on the one given with `-s`.
+
 On linux, you use your tty device path instead of port name:
 
 	lightmaster@pi ~/sacndmx> ./sacndmx -t uart -d /dev/ttyAMA0 -s 192.168.1.90
@@ -76,7 +86,6 @@ There are couple of things not yet implemented but planned:
 2. More hardware types. uDMX and enttecPro to begin with.
 3. Automatic hardware reconnect. Doable, but will take some effort to implement properly. Right now it will just fail if hardware connection is lost.
 4. Web interface. Well, maybe one day, idk :)
-5. Multicast sACN. Right now sources have to send unicast to the address given with `-s`.
 
 Licensing and warranties
 ------------------------
