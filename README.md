@@ -1,13 +1,13 @@
 sACN to DMX converter
 =====================
 
-### version 0.2
+### version 0.3
 
 
 This little command-line tool provides an interface between sACN network and DMX hardware. Basically it feeds your DMX dongle with whatever comes from sACN receiver.
 
 At the moment being there are two supported types of interfaces:
-1. Enttec Open DMX. It is widely known as one of the cheapest DMX dongles on the market. Many clones of this device have been manufactured around the world thanks to its simplicity and openness. Basically, a variety of cheap USB-RS485 converters off aliexpress will work just as good as original device (as soon as it is an FTDI chip based device). You can even make one yourself if you know which side of soldering iron is safe to touch :) I will not provide instructions though. Google it. This tool uses FTDI's D2XX drivers on Windows and on linux it utilizes ftdilib library.
+1. Enttec Open DMX. It is widely known as one of the cheapest DMX dongles on the market. Many clones of this device have been manufactured around the world thanks to its simplicity and openness. Basically, a variety of cheap USB-RS485 converters off aliexpress will work just as good as original device (as soon as it is an FTDI chip based device). You can even make one yourself if you know which side of soldering iron is safe to touch :) I will not provide instructions though. Google it. This tool uses FTDI's D2XX drivers on Windows, the libftdi library on linux (`libftdi-dev`) and libftdi1 on macOS (`brew install libftdi`). Chips with several outputs, like FT2232 or FT4232H, give a separate `opendmx` device for each of them, so one chip can drive several DMX lines, with a sacndmx running for each.
 
 2. Generic UART interface. As soon as your UART (COM-port) interface can run at 250kbit it can be used (in theory) to feed DMX data to fixtures. Not all built-in UARTs are able to run that fast, but it's not a good idea to wire your motherboard directly to your light fixtures anyways. Yet i tested this approach on FT232 VCP mode, CH340/341 USB-UART chips and even built-in UART on Raspberry Pi and it works. So if previous option is not for you, you can test this one. It is supposed to work with pretty much any USB-RS485 interface. No warranties provided though, i only tested it on what i have on hand.
 
@@ -36,38 +36,37 @@ Now let's say you want to run the tool on COM6 and bind to 192.168.1.101. Provid
 	D:\sacndmx>sacndmx.exe -t uart -d COM6 -s 192.168.1.101
 	sACN-DMX is starting...
 	Using generic UART (COM6)
-	sACN listener started on 192.168.1.101
+	sACN listener started on 192.168.1.101, universe 1
 	DMX stream started on generic UART (COM6)
 
 In most cases you will need to provide an ip-address option. By default the tool will stick itself to 'localhost' address, which means that it will only listen to a machine it is running on.
+
+The tool sends one sACN universe to its DMX output: universe 1, unless you pick another with `-u`, i.e. `-u 3`. Other universes are ignored, so several sources on different universes don't fight over your fixtures. To feed several DMX lines, run a sacndmx for each, with its own `-u` and `-d`.
 
 On linux, you use your tty device path instead of port name:
 
 	lightmaster@pi ~/sacndmx> ./sacndmx -t uart -d /dev/ttyAMA0 -s 192.168.1.90
 	sACN-DMX is starting...
 	Using generic UART (/dev/ttyAMA0)
-	sACN listener started on 192.168.1.90
+	sACN listener started on 192.168.1.90, universe 1
 	DMX stream started on generic UART (/dev/ttyAMA0)
 
 And finally, if you want to run Enttec OpenDMX'ish device, you can let the `-t` option go:
 
 	lightmaster@pi ~/sacndmx> ./sacndmx -l
     Device 0: Uncle Eugene's DMX Dongle A (S/N A5069FNKA)
-    Device 1: Uncle Eugene's DMX Dongle B (S/N A5069FNKB)
-    Device 2: Uncle Eugene's DMX Dongle C (S/N A5069FNKC)
-    Device 3: Uncle Eugene's DMX Dongle D (S/N A5069FNKD)
 
-    lightmaster@pi ~/sacndmx> ./sacndmx -s 192.168.11.100
+    lightmaster@pi ~/sacndmx> ./sacndmx -s 192.168.1.101
     sACN-DMX is starting...
     Using Uncle Eugene's DMX Dongle A (A5069FNKA)
-    sACN listener started on 192.168.1.101.
+    sACN listener started on 192.168.1.101, universe 1
     DMX stream started on Uncle Eugene's DMX Dongle A (A5069FNKA)
 
 All this is just the same way on Windows. You can of course get full list of possible options with usual `-h` key.
 
 **To stop the tool** press Ctrl-C in terminal or send it SIGTERM signal.
 
-Sidenote: on linux you could get four `opendmx` devices for one actual hardware unit. Most likely you need the first one, so you can omit `-d` option. Not sure why it works this way. But if you need to pick another one you still can use `-d`, i.e. `-d A5069FNKA`.
+Sidenote: on linux and macOS a device's serial number ends with its output letter, `A` for a single-output dongle, while on Windows a single-output dongle has none: `A5069FNKA` on linux and macOS is `A5069FNK` on Windows. `-d` takes either. If the device given with `-d` is not found, the tool stops instead of picking another one.
 
 Not yet here
 ------------
@@ -77,6 +76,7 @@ There are couple of things not yet implemented but planned:
 2. More hardware types. uDMX and enttecPro to begin with.
 3. Automatic hardware reconnect. Doable, but will take some effort to implement properly. Right now it will just fail if hardware connection is lost.
 4. Web interface. Well, maybe one day, idk :)
+5. Multicast sACN. Right now sources have to send unicast to the address given with `-s`.
 
 Licensing and warranties
 ------------------------

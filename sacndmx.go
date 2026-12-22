@@ -17,6 +17,7 @@ var CLIOptions struct {
 	Device   string `short:"d" long:"device" default:"" description:"Device serial number to connect to. (default: first encountered device)"`
 	Reset    bool   `short:"r" long:"reset-on-timeout" description:"Drop DMX output to zero in case of sACN timeout"`
 	Mode     string `short:"t" long:"device-type" default:"opendmx" description:"Output device type. Possible values are opendmx and uart"`
+	Universe uint16 `short:"u" long:"universe" default:"1" description:"sACN universe to send to the DMX output (1-63999)"`
 }
 
 var dmx hardware.Hardware
@@ -25,8 +26,15 @@ func main() {
 
 	_, err := flags.Parse(&CLIOptions)
 	if err != nil {
-		fmt.Println(err)
+		// The parser has printed the help or the error already.
+		if fe, ok := err.(*flags.Error); ok && fe.Type == flags.ErrHelp {
+			os.Exit(0)
+		}
 		os.Exit(1) // Exit with code 1 if cli flags are not correct
+	}
+	if CLIOptions.Universe < 1 || CLIOptions.Universe > 63999 {
+		fmt.Printf("sACN universe %d out of range: it is 1 to 63999\n", CLIOptions.Universe)
+		os.Exit(1)
 	}
 
 	switch CLIOptions.Mode {
@@ -40,11 +48,8 @@ func main() {
 	}
 
 	if err != nil {
-		fmt.Println("Cant access hardware driver")
-	}
-
-	if CLIOptions.Device != "" {
-		dmx.SelectDevice(CLIOptions.Device)
+		fmt.Printf("Can't access hardware driver: %s\n", err)
+		os.Exit(1)
 	}
 
 	if CLIOptions.ListDevs {
@@ -52,6 +57,13 @@ func main() {
 			fmt.Println(err)
 		}
 		os.Exit(2)
+	}
+
+	if CLIOptions.Device != "" {
+		if err := dmx.SelectDevice(CLIOptions.Device); err != nil {
+			fmt.Printf("Device %s: %s\n", CLIOptions.Device, err)
+			os.Exit(1)
+		}
 	}
 
 	if CLIOptions.ListIPs {
@@ -86,12 +98,18 @@ func main() {
 	}
 
 	recv.SetOnChangeCallback(func(old sacn.DataPacket, newD sacn.DataPacket) {
+		if !forOutput(newD, CLIOptions.Universe) {
+			return
+		}
 		data := newD.Data()
 		for i := 0; i < len(data); i++ {
 			dmx.SetChannel((int16)(i+1), data[i])
 		}
 	})
 	recv.SetTimeoutCallback(func(univ uint16) {
+		if univ != CLIOptions.Universe {
+			return
+		}
 		fmt.Println("Timeout detected on universe", univ)
 		// Drop all DMX channels to zero on timeout
 		if CLIOptions.Reset {
@@ -101,9 +119,17 @@ func main() {
 		}
 	})
 	recv.Start()
-	fmt.Printf("sACN listener started on %s\n", CLIOptions.IPAddr)
+	fmt.Printf("sACN listener started on %s, universe %d\n", CLIOptions.IPAddr, CLIOptions.Universe)
 
 	go dmx.Run()
 	fmt.Printf("DMX stream started on %s (%s)\n", dmx.GetDescription(), dmx.GetSerial())
 	select {}
+}
+
+// forOutput reports whether packet p holds levels for the DMX output of
+// the universe. A non-zero start code carries something else, like the
+// per-channel priorities some consoles send as 0xDD, and preview data is
+// not meant for the stage.
+func forOutput(p sacn.DataPacket, universe uint16) bool {
+	return p.Universe() == universe && p.DmxStartCode() == 0 && !p.PreviewData()
 }

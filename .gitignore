@@ -8,6 +8,9 @@
 *.so
 *.dylib
 
+# The binary go build makes on linux and macOS
+/sacndmx
+
 # Test binary, built with `go test -c`
 *.test
 

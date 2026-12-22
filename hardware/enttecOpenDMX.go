@@ -5,6 +5,7 @@ package hardware
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	ftdi "github.com/uncleeugene/goftdi"
@@ -22,6 +23,7 @@ type EnttecOpenDMX struct {
 	selected int
 	devList  []ftdi.DeviceInfo
 	device   *ftdi.Device
+	mu       sync.Mutex // guards channel: sACN sets it while Run sends it
 	channel  []byte
 	buffer   []byte
 }
@@ -54,14 +56,46 @@ func (d *EnttecOpenDMX) GetDescription() string {
 	return d.devList[d.selected].Description
 }
 
+// SelectDevice selects the device with the serial number, as given on
+// this or another system: see sameSerial.
 func (d *EnttecOpenDMX) SelectDevice(serial string) error {
+	serials := make([]string, len(d.devList))
 	for i := range d.devList {
-		if d.devList[i].SerialNumber == serial {
-			d.selected = i
-			return nil
-		}
+		serials[i] = d.devList[i].SerialNumber
+	}
+	if i := findSerial(serials, serial); i >= 0 {
+		d.selected = i
+		return nil
 	}
 	return errors.New("OpenDMX: no device with selected S/N found")
+}
+
+// findSerial is the index of the serial number in list that given names,
+// or -1. A serial number that matches exactly wins over one that matches
+// only by sameSerial.
+func findSerial(list []string, given string) int {
+	for i, s := range list {
+		if s == given {
+			return i
+		}
+	}
+	for i, s := range list {
+		if sameSerial(s, given) {
+			return i
+		}
+	}
+	return -1
+}
+
+// sameSerial reports whether two serial numbers name the same interface
+// of a chip, one perhaps listed on another system. On macOS and Linux
+// every interface's serial number ends in its letter, A for the only
+// interface of a single-interface chip, while D2XX on Windows adds a
+// letter only for chips with several: one system's "A5069FNKA" is the
+// other's "A5069FNK". Only the A can be missing, as B to D always come
+// from a chip with several interfaces, which every system names the same.
+func sameSerial(a, b string) bool {
+	return a == b || a == b+"A" || b == a+"A"
 }
 
 func (d *EnttecOpenDMX) Connect() error {
@@ -74,8 +108,14 @@ func (d *EnttecOpenDMX) Connect() error {
 		d.device = dev
 		d.channel = make([]byte, 512)
 		d.buffer = make([]byte, 513)
-		d.device.SetLineProperty(lineProperties)
-		d.device.SetBaudRate(250000)
+		if err := d.device.SetLineProperty(lineProperties); err != nil {
+			dev.Close()
+			return err
+		}
+		if err := d.device.SetBaudRate(250000); err != nil {
+			dev.Close()
+			return err
+		}
 		d.device.Purge()
 		return nil
 	} else {
@@ -90,7 +130,12 @@ func (d *EnttecOpenDMX) Close() error {
 
 // method SetChannel sets given DMX channel a value
 func (d *EnttecOpenDMX) SetChannel(index int16, data byte) error {
+	if index < 1 || index > 512 {
+		return fmt.Errorf("DMX channel %d out of range", index)
+	}
+	d.mu.Lock()
 	d.channel[index-1] = data
+	d.mu.Unlock()
 	return nil
 }
 
@@ -108,11 +153,15 @@ func (d *EnttecOpenDMX) Run() {
 
 // method Render processes the DMX magic
 func (d *EnttecOpenDMX) render() error {
-	for i := 0; i < 512; i++ {
-		d.buffer[i+1] = d.channel[i]
+	d.mu.Lock()
+	copy(d.buffer[1:], d.channel)
+	d.mu.Unlock()
+	if err := d.device.SetBreakOn(lineProperties); err != nil {
+		return err
 	}
-	d.device.SetBreakOn(lineProperties)
-	d.device.SetBreakOff(lineProperties)
+	if err := d.device.SetBreakOff(lineProperties); err != nil {
+		return err
+	}
 	if _, err := d.device.Write(d.buffer); err != nil {
 		return err
 	}
