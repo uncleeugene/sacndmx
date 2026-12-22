@@ -23,6 +23,9 @@ type EnttecOpenDMX struct {
 	selected int
 	devList  []ftdi.DeviceInfo
 	device   *ftdi.Device
+	loop     *loop
+	close    sync.Once
+	closeErr error
 	mu       sync.Mutex // guards channel: sACN sets it while Run sends it
 	channel  []byte
 	buffer   []byte
@@ -30,7 +33,7 @@ type EnttecOpenDMX struct {
 
 // method Init looks up for available hardware devices
 func EnttecOpenDMXInit() (*EnttecOpenDMX, error) {
-	d := new(EnttecOpenDMX)
+	d := &EnttecOpenDMX{loop: newLoop()}
 	dl, err := ftdi.GetDeviceList()
 	d.devList = dl
 	return d, err
@@ -105,27 +108,34 @@ func (d *EnttecOpenDMX) Connect() error {
 		if err != nil {
 			return err
 		}
+		if err := dev.SetLineProperty(lineProperties); err != nil {
+			dev.Close()
+			return err
+		}
+		if err := dev.SetBaudRate(250000); err != nil {
+			dev.Close()
+			return err
+		}
+		dev.Purge()
 		d.device = dev
 		d.channel = make([]byte, 512)
 		d.buffer = make([]byte, 513)
-		if err := d.device.SetLineProperty(lineProperties); err != nil {
-			dev.Close()
-			return err
-		}
-		if err := d.device.SetBaudRate(250000); err != nil {
-			dev.Close()
-			return err
-		}
-		d.device.Purge()
 		return nil
 	} else {
 		return errors.New("no devices found")
 	}
 }
 
-// method Close closes a device connection
+// method Close stops Run, waiting for the frame being sent, then closes
+// the device. Safe to call more than once, and before Connect.
 func (d *EnttecOpenDMX) Close() error {
-	return d.device.Close()
+	d.close.Do(func() {
+		d.loop.halt()
+		if d.device != nil {
+			d.closeErr = d.device.Close()
+		}
+	})
+	return d.closeErr
 }
 
 // method SetChannel sets given DMX channel a value
@@ -139,14 +149,17 @@ func (d *EnttecOpenDMX) SetChannel(index int16, data byte) error {
 	return nil
 }
 
-// Method run is intended to start as a goroutine and takes care of device communication
+// Method run is intended to start as a goroutine and takes care of device
+// communication, until Close
 func (d *EnttecOpenDMX) Run() {
-	for {
+	if d.device == nil {
+		return
+	}
+	d.loop.run(50*time.Millisecond, func() {
 		if err := d.render(); err != nil {
 			fmt.Printf("Error rendering DMX: %s\n", err)
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	})
 }
 
 // private methods section

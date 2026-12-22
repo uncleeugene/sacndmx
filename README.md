@@ -74,7 +74,7 @@ And finally, if you want to run Enttec OpenDMX'ish device, you can let the `-t` 
 
 All this is just the same way on Windows. You can of course get full list of possible options with usual `-h` key.
 
-**To stop the tool** press Ctrl-C in terminal or send it SIGTERM signal.
+**To stop the tool** press Ctrl-C in terminal or send it SIGTERM signal. It finishes the DMX frame it is sending and closes the device; if that ever hangs, a second Ctrl-C stops it at once.
 
 Sidenote: on linux and macOS a device's serial number ends with its output letter, `A` for a single-output dongle, while on Windows a single-output dongle has none: `A5069FNKA` on linux and macOS is `A5069FNK` on Windows. `-d` takes either. If the device given with `-d` is not found, the tool stops instead of picking another one.
 

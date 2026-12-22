@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/signal"
 	"sacndmx/hardware"
+	"syscall"
 
 	"github.com/Hundemeier/go-sacn/sacn"
 	"github.com/jessevdk/go-flags"
@@ -92,7 +94,6 @@ func main() {
 
 	if err := dmx.Connect(); err == nil {
 		fmt.Printf("Using %s (%s)\n", dmx.GetDescription(), dmx.GetSerial())
-		defer dmx.Close()
 	} else {
 		fmt.Printf("Error connecting to device, %s\n", err)
 		os.Exit(1)
@@ -126,9 +127,23 @@ func main() {
 		fmt.Printf("sACN listener started on %s, universe %d\n", CLIOptions.IPAddr, CLIOptions.Universe)
 	}
 
+	// Ctrl-C or SIGTERM stops the tool: the device is closed after the
+	// frame being sent. A second one, should that hang, stops it at once.
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+
 	go dmx.Run()
 	fmt.Printf("DMX stream started on %s (%s)\n", dmx.GetDescription(), dmx.GetSerial())
-	select {}
+
+	<-stop
+	signal.Stop(stop)
+	fmt.Println("sACN-DMX is stopping...")
+	recv.Close()
+	if err := dmx.Close(); err != nil {
+		fmt.Printf("Error closing device, %s\n", err)
+		os.Exit(1)
+	}
+	fmt.Println("Stopped")
 }
 
 // forOutput reports whether packet p holds levels for the DMX output of

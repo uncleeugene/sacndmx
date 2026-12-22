@@ -20,13 +20,16 @@ type UART struct {
 	selected int
 	ports    []string
 	port     serial.Port
+	loop     *loop
+	close    sync.Once
+	closeErr error
 	mu       sync.Mutex // guards channel: sACN sets it while Run sends it
 	channel  []byte
 	buffer   []byte
 }
 
 func UartInit() (*UART, error) {
-	u := new(UART)
+	u := &UART{loop: newLoop()}
 	if ports, err := serial.GetPortsList(); err == nil {
 		u.ports = ports
 		return u, nil
@@ -81,9 +84,16 @@ func (d *UART) Connect() error {
 	}
 }
 
-// method Close closes a device connection
+// method Close stops Run, waiting for the frame being sent, then closes
+// the port. Safe to call more than once, and before Connect.
 func (d *UART) Close() error {
-	return d.port.Close()
+	d.close.Do(func() {
+		d.loop.halt()
+		if d.port != nil {
+			d.closeErr = d.port.Close()
+		}
+	})
+	return d.closeErr
 }
 
 // method SetChannel sets given DMX channel a value
@@ -97,14 +107,17 @@ func (d *UART) SetChannel(index int16, data byte) error {
 	return nil
 }
 
-// Method run is intended to start as a goroutine and takes care of device communication
+// Method run is intended to start as a goroutine and takes care of device
+// communication, until Close
 func (d *UART) Run() {
-	for {
+	if d.port == nil {
+		return
+	}
+	d.loop.run(50*time.Millisecond, func() {
 		if err := d.render(); err != nil {
 			fmt.Printf("Error rendering DMX: %s\n", err)
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	})
 }
 
 // private methods section
